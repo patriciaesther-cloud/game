@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Game Tangkap Hati 💖</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka+One&family=Poppins:wght@400;600&display=swap');
+
+        body {
+            margin: 0; padding: 0;
+            background-color: #ffe6e6;
+            font-family: 'Poppins', sans-serif;
+            text-align: center;
+            overflow: hidden; /* Mencegah scroll di HP */
+            touch-action: none; /* Mencegah zoom/scroll saat main */
+        }
+
+        h1, h2, h3 { font-family: 'Fredoka One', cursive; color: #ff4d4d; margin: 10px 0; }
+        
+        #game-container {
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        /* Tampilan Layar (Menu, Transisi, Hasil) */
+        .screen {
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: white;
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 10px 20px rgba(255, 77, 77, 0.2);
+            width: 85%;
+            max-width: 400px;
+            position: absolute;
+            z-index: 10;
+        }
+
+        .screen.active { display: flex; }
+
+        input {
+            width: 80%; padding: 12px; margin: 10px 0;
+            border: 2px solid #ffb3b3; border-radius: 10px;
+            font-family: 'Poppins', sans-serif; font-size: 16px;
+            text-align: center; outline: none;
+        }
+        input:focus { border-color: #ff4d4d; }
+
+        button {
+            background-color: #ff4d4d; color: white;
+            border: none; padding: 12px 25px; margin-top: 15px;
+            border-radius: 10px; font-size: 18px; font-weight: bold;
+            font-family: 'Poppins', sans-serif;
+            cursor: pointer; transition: transform 0.2s, background 0.2s;
+            box-shadow: 0 5px 0 #cc0000;
+        }
+        button:hover { transform: translateY(2px); box-shadow: 0 3px 0 #cc0000; }
+        button:active { transform: translateY(5px); box-shadow: 0 0 0 #cc0000; }
+
+        /* Canvas Game */
+        canvas {
+            background: linear-gradient(#ff9999, #ffe6e6);
+            display: none;
+            width: 100%;
+            height: 100%;
+            max-width: 500px;
+        }
+
+        #ui-layer {
+            position: absolute; top: 10px; left: 10px; right: 10px;
+            display: none; justify-content: space-between;
+            font-family: 'Fredoka One', cursive; font-size: 20px; color: white;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3); z-index: 5;
+            pointer-events: none;
+        }
+
+        .punishment-box {
+            background: #fff0f0; border: 2px dashed #ff4d4d;
+            padding: 15px; border-radius: 10px; margin: 15px 0;
+            font-weight: 600; color: #cc0000; font-size: 18px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    
+    <!-- UI Skor & Waktu saat main -->
+    <div id="ui-layer">
+        <div id="score-display">Skor: 0</div>
+        <div id="time-display">Waktu: 30</div>
+    </div>
+
+    <canvas id="gameCanvas" width="400" height="700"></canvas>
+
+    <!-- 1. Menu Awal -->
+    <div id="menu-screen" class="screen active">
+        <h1>Tangkap Hati! 💖</h1>
+        <p>Adu skor tangkap item. Awas kena bom!</p>
+        <input type="text" id="p1-name" placeholder="Nama Kamu" autocomplete="off">
+        <input type="text" id="p2-name" placeholder="Nama Pasanganmu" autocomplete="off">
+        <button onclick="startGame()">Mulai Game</button>
+    </div>
+
+    <!-- 2. Layar Transisi (Giliran Siapa) -->
+    <div id="ready-screen" class="screen">
+        <h2>Giliran:</h2>
+        <h1 id="turn-name">Nama Pemain</h1>
+        <p>Tangkap: 💖, 🍕, 🎁 (+10)<br>Hindari: 💣, 💩 (-20)</p>
+        <button onclick="startRound()">Gas Main!</button>
+    </div>
+
+    <!-- 3. Layar Hasil Akhir & Hukuman -->
+    <div id="result-screen" class="screen">
+        <h2>Game Over!</h2>
+        <p><b id="res-p1">P1</b>: <span id="score-p1">0</span></p>
+        <p><b id="res-p2">P2</b>: <span id="score-p2">0</span></p>
+        
+        <h1 id="winner-text" style="color: #ffaa00;">🏆 Pemenangnya!</h1>
+        
+        <h3>Hukuman buat yang kalah:</h3>
+        <div class="punishment-box" id="punishment-text">Memuat hukuman...</div>
+        
+        <button onclick="location.reload()">Main Lagi</button>
+    </div>
+
+</div>
+
+<script>
+    // Konfigurasi Game
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const TIME_LIMIT = 30; // Waktu per pemain (detik)
+
+    // Variabel Pemain
+    let players = [{ name: "Pemain 1", score: 0 }, { name: "Pemain 2", score: 0 }];
+    let currentPlayerIndex = 0;
+    
+    // Variabel Game Loop
+    let score = 0;
+    let timeLeft = TIME_LIMIT;
+    let gameInterval, dropInterval;
+    let items = [];
+    let isPlaying = false;
+
+    // Keranjang (Pemain)
+    let basket = { x: 160, y: 600, width: 80, height: 80, emoji: "🧺" };
+
+    // Daftar Hukuman Lucu
+    const punishments = [
+        "Traktir makan enak hari ini! 🍔",
+        "Pijitin pundak yang menang selama 10 menit 💆‍♂️",
+        "Post foto aib/kocak yang menang di IG Story 📸",
+        "Harus gombalin yang menang dengan gaya Bapak-bapak WhatsApp 🌹",
+        "Beliin minuman favorit (Boba/Kopi) 🧋",
+        "Cuci piring seharian ini! 🍽️",
+        "Turutin 1 permintaan bebas dari yang menang 👑"
+    ];
+
+    // Daftar Objek Jatuh
+    const goodItems = ["💖", "🍕", "🎁", "💰"];
+    const badItems = ["💣", "💩", "🕷️"];
+
+    // Mengatur Layar
+    function showScreen(screenId) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        if(screenId) document.getElementById(screenId).classList.add('active');
+    }
+
+    function startGame() {
+        let p1Input = document.getElementById("p1-name").value.trim();
+        let p2Input = document.getElementById("p2-name").value.trim();
+        
+        if(p1Input) players[0].name = p1Input;
+        if(p2Input) players[1].name = p2Input;
+
+        currentPlayerIndex = 0;
+        prepareRound();
+    }
+
+    function prepareRound() {
+        showScreen('ready-screen');
+        document.getElementById("turn-name").innerText = players[currentPlayerIndex].name;
+        canvas.style.display = "none";
+        document.getElementById("ui-layer").style.display = "none";
+    }
+
+    function startRound() {
+        showScreen(''); // Sembunyikan semua menu
+        canvas.style.display = "block";
+        document.getElementById("ui-layer").style.display = "flex";
+        
+        // Reset state
+        score = 0;
+        timeLeft = TIME_LIMIT;
+        items = [];
+        basket.x = canvas.width / 2 - basket.width / 2;
+        isPlaying = true;
+        
+        updateUI();
+        
+        // Timer
+        gameInterval = setInterval(() => {
+            timeLeft--;
+            updateUI();
+            if (timeLeft <= 0) endRound();
+        }, 1000);
+
+        // Memunculkan Item
+        dropInterval = setInterval(() => {
+            if(!isPlaying) return;
+            let isBad = Math.random() < 0.3; // 30% kemungkinan item buruk
+            let emojiList = isBad ? badItems : goodItems;
+            let emoji = emojiList[Math.floor(Math.random() * emojiList.length)];
+            
+            items.push({
+                x: Math.random() * (canvas.width - 40),
+                y: -50,
+                size: 40,
+                speed: 3 + Math.random() * 4, // Kecepatan jatuh
+                emoji: emoji,
+                isBad: isBad
+            });
+        }, 600); // Tiap 0.6 detik muncul item baru
+
+        gameLoop();
+    }
+
+    function updateUI() {
+        document.getElementById("score-display").innerText = `Skor: ${score}`;
+        document.getElementById("time-display").innerText = `Waktu: ${timeLeft}`;
+    }
+
+    function endRound() {
+        isPlaying = false;
+        clearInterval(gameInterval);
+        clearInterval(dropInterval);
+        
+        players[currentPlayerIndex].score = score;
+        
+        if (currentPlayerIndex === 0) {
+            // Lanjut ke Pemain 2
+            currentPlayerIndex = 1;
+            prepareRound();
+        } else {
+            // Game Selesai, tampilkan hasil
+            showResults();
+        }
+    }
+
+    function showResults() {
+        canvas.style.display = "none";
+        document.getElementById("ui-layer").style.display = "none";
+        showScreen('result-screen');
+
+        document.getElementById("res-p1").innerText = players[0].name;
+        document.getElementById("score-p1").innerText = players[0].score;
+        document.getElementById("res-p2").innerText = players[1].name;
+        document.getElementById("score-p2").innerText = players[1].score;
+
+        let winnerText = document.getElementById("winner-text");
+        
+        if (players[0].score > players[1].score) {
+            winnerText.innerText = `🏆 ${players[0].name} Menang!`;
+        } else if (players[1].score > players[0].score) {
+            winnerText.innerText = `🏆 ${players[1].name} Menang!`;
+        } else {
+            winnerText.innerText = "🤝 Seri!";
+        }
+
+        // Acak Hukuman
+        let randomPunishment = punishments[Math.floor(Math.random() * punishments.length)];
+        
+        if (players[0].score === players[1].score) {
+            document.getElementById("punishment-text").innerText = "Karena seri, pelukan aja! 🤗";
+        } else {
+            document.getElementById("punishment-text").innerText = randomPunishment;
+        }
+    }
+
+    // --- GAME LOOP & RENDER (CANVAS) ---
+    function gameLoop() {
+        if (!isPlaying) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Gambar Basket
+        ctx.font = "60px Arial";
+        ctx.fillText(basket.emoji, basket.x, basket.y + 60);
+
+        // Update & Gambar Item
+        for (let i = 0; i < items.length; i++) {
+            let item = items[i];
+            item.y += item.speed;
+
+            ctx.font = "40px Arial";
+            ctx.fillText(item.emoji, item.x, item.y + 40);
+
+            // Deteksi Tabrakan (Collision)
+            if (item.y + item.size >= basket.y && item.y <= basket.y + basket.height &&
+                item.x + item.size >= basket.x && item.x <= basket.x + basket.width) {
+                
+                if (item.isBad) {
+                    score -= 20; // Hukuman kena bom
+                    // Efek layar merah kedip
+                    ctx.fillStyle = "rgba(255, 0, 0, 0.3)";
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                } else {
+                    score += 10;
+                }
+                updateUI();
+                items.splice(i, 1);
+                i--;
+            }
+            // Hapus item yang lewat dari layar
+            else if (item.y > canvas.height) {
+                items.splice(i, 1);
+                i--;
+            }
+        }
+        requestAnimationFrame(gameLoop);
+    }
+
+    // --- KONTROL PEMAIN ---
+    // Kontrol Mouse (Laptop)
+    canvas.addEventListener("mousemove", (e) => {
+        let rect = canvas.getBoundingClientRect();
+        let mouseX = e.clientX - rect.left;
+        // Skala koordinat menyesuaikan ukuran asli canvas (400px)
+        let scaleX = canvas.width / rect.width; 
+        basket.x = (mouseX * scaleX) - (basket.width / 2);
+        
+        // Batasi pergerakan keranjang agar tidak keluar layar
+        if(basket.x < 0) basket.x = 0;
+        if(basket.x > canvas.width - basket.width) basket.x = canvas.width - basket.width;
+    });
+
+    // Kontrol Sentuhan (HP)
+    canvas.addEventListener("touchmove", (e) => {
+        e.preventDefault(); // Mencegah layar tertarik-tarik (scroll) saat main
+        let rect = canvas.getBoundingClientRect();
+        let touchX = e.touches[0].clientX - rect.left;
+        let scaleX = canvas.width / rect.width; 
+        basket.x = (touchX * scaleX) - (basket.width / 2);
+
+        if(basket.x < 0) basket.x = 0;
+        if(basket.x > canvas.width - basket.width) basket.x = canvas.width - basket.width;
+    }, {passive: false});
+
+</script>
+</body>
+</html>
